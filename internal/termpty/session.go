@@ -19,30 +19,23 @@ import (
 )
 
 // Session owns the lifecycle of a single PTY-attached process plus a single
-// HMP v1 connection that bridges that PTY to the Aspire terminal host. It is
-// shared between the executable runner (one Session per executable replica
-// started under WithTerminal) and the container reconciler (one Session per
-// container started under WithTerminal).
+// HMP v1 connection https://github.com/mitchdenny/hex1b/blob/main/docs/muxer-protocol.md
+// that bridges that PTY to the HMP-compatible terminal host via an Unix domain socket (UDS) file.
 //
-// Connection direction: DCP dials into the terminal host's listener. The
-// terminal host owns the UDS file and is started before any Session is
-// created (the resource model wires a WaitAnnotation that holds the target
-// resource until the terminal host reports running). This direction means
-// the terminal host is guaranteed to be receiving from the very first byte
-// the PTY emits, so a long-running shell's initial prompt is captured even
-// for late dashboard viewers (the terminal host preserves its own
-// scrollback).
-//
+// The session is started by connecting to the UDS socket.
+// DCP assumes that the terminal host owns the UDS file and has already created it.
+
 // When the underlying process exits the session sends a final Exit frame to
 // the connected viewer (via hmp1.Serve's waitExit hook), then closes the
 // connection. Calling Close() forces the same teardown.
+
 type Session struct {
 	log     logr.Logger
 	udsPath string
 	cols    int
 	rows    int
 
-	tp *Process
+	tp *PseudoTerminalProcess
 
 	mu   sync.Mutex
 	conn net.Conn
@@ -109,7 +102,7 @@ func dialUDSWithRetry(ctx context.Context, udsPath string) (net.Conn, error) {
 // connection. The PTY-attached process must already be running (passed via
 // tp); the session owns tp from this point forward and will close it on
 // shutdown.
-func StartSession(ctx context.Context, cfg SessionConfig, tp *Process, log logr.Logger) (*Session, error) {
+func StartSession(ctx context.Context, cfg SessionConfig, tp *PseudoTerminalProcess, log logr.Logger) (*Session, error) {
 	udsPath := cfg.UDSPath
 
 	conn, err := dialUDSWithRetry(ctx, udsPath)
@@ -134,7 +127,7 @@ func StartSession(ctx context.Context, cfg SessionConfig, tp *Process, log logr.
 
 	s.connWg.Add(1)
 	go s.handleConn(ctx, conn)
-	go s.watchExit()
+	go s.watchExit(ctx)
 
 	s.log.Info("Terminal session connected to host")
 	return s, nil
@@ -203,7 +196,7 @@ func (s *Session) waitProcessExit() int32 {
 //
 // The UDS file itself is owned by the terminal host (the listener side) and
 // is not removed here.
-func (s *Session) watchExit() {
+func (s *Session) watchExit(ctx context.Context) {
 	defer close(s.doneCh)
 
 	// Isolate the WaitForSingleObject call to a single goroutine so no other
@@ -211,7 +204,7 @@ func (s *Session) watchExit() {
 	// naturally or when PTY.Close (called by us, below) closes pi.Process.
 	waitDone := make(chan int32, 1)
 	go func() {
-		waitDone <- s.tp.WaitExit()
+		waitDone <- s.tp.WaitExit(ctx)
 	}()
 
 	var (

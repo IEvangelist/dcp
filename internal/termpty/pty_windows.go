@@ -1,9 +1,9 @@
+//go:build windows
+
 /*---------------------------------------------------------------------------------------------
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-
-//go:build windows
 
 package termpty
 
@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/UserExistsError/conpty"
+
+	"github.com/microsoft/dcp/pkg/process"
 )
 
 // conPtyAdapter wraps a *conpty.ConPty so it satisfies hmp1.PTY (specifically
@@ -29,7 +31,7 @@ func (a *conPtyAdapter) Resize(cols, rows int) error { return a.cp.Resize(cols, 
 // startProcessImpl allocates a Windows ConPTY, spawns a process attached to
 // it, and returns a Process. The caller is responsible for calling
 // PTY.Close() on shutdown.
-func startProcessImpl(_ context.Context, spec CommandSpec) (*Process, error) {
+func startProcessImpl(_ context.Context, spec CommandSpec) (*PseudoTerminalProcess, error) {
 	if !conpty.IsConPtyAvailable() {
 		return nil, fmt.Errorf("ConPTY is not available on this Windows version: %w", conpty.ErrConPtyUnsupported)
 	}
@@ -51,11 +53,19 @@ func startProcessImpl(_ context.Context, spec CommandSpec) (*Process, error) {
 		return nil, fmt.Errorf("failed to start process under ConPTY: %w", err)
 	}
 
-	return &Process{
+	pid, pidErr := process.Int64_ToPidT(int64(cp.Pid()))
+	if pidErr != nil {
+		return nil, fmt.Errorf("the started process has invalid PID: %w", pidErr) // should never happen
+	}
+
+	return &PseudoTerminalProcess{
 		PTY: &conPtyAdapter{cp: cp},
-		PID: cp.Pid(),
-		WaitExit: func() int32 {
-			exitCode, waitErr := cp.Wait(context.Background())
+		PID: pid,
+
+		// UNDONE need to get the identity time of the process.
+
+		WaitExit: func(ctx context.Context) int32 {
+			exitCode, waitErr := cp.Wait(ctx)
 			if waitErr != nil {
 				// Wait failures are best-effort: the connection's about to
 				// close anyway. Surface UnknownExitCode to make the situation

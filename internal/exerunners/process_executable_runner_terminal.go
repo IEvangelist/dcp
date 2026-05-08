@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,7 +18,6 @@ import (
 	"github.com/microsoft/dcp/controllers"
 	"github.com/microsoft/dcp/internal/termpty"
 	"github.com/microsoft/dcp/pkg/pointers"
-	"github.com/microsoft/dcp/pkg/process"
 )
 
 // startTerminalRun is the PTY-attached counterpart to the regular StartRun
@@ -66,8 +64,8 @@ func (r *ProcessExecutableRunner) startTerminalRun(
 		return result
 	}
 
-	pid := process.Pid_t(tp.PID)
-	identityTime := time.Now()
+	pid := tp.PID
+	identityTime := tp.IdentityTime
 	runID := pidToRunID(pid)
 
 	r.runningProcesses.Store(runID, &processRunState{
