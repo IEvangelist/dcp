@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"sync/atomic"
 
 	"github.com/go-logr/logr"
@@ -135,11 +136,16 @@ func executableTerminalCommandSpec(exe *apiv1.Executable) termpty.CommandSpec {
 		envBlock = append(envBlock, fmt.Sprintf("%s=%s", e.Name, e.Value))
 	}
 
+	args := append([]string{exe.Spec.ExecutablePath}, exe.Status.EffectiveArgs...)
+
 	return termpty.CommandSpec{
-		CommandLine:      termpty.BuildWindowsCommandLine(exe.Spec.ExecutablePath, exe.Status.EffectiveArgs),
-		Env:              envBlock,
-		WorkingDirectory: exe.Spec.WorkingDirectory,
-		Cols:             int(exe.Spec.Terminal.Cols),
-		Rows:             int(exe.Spec.Terminal.Rows),
+		Cmd: exec.Cmd{
+			Path: exe.Spec.ExecutablePath,
+			Args: args,
+			Env:  envBlock,
+			Dir:  exe.Spec.WorkingDirectory,
+		},
+		Cols: int(exe.Spec.Terminal.Cols),
+		Rows: int(exe.Spec.Terminal.Rows),
 	}
 }

@@ -10,6 +10,7 @@ package termpty
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"strings"
 
 	"github.com/UserExistsError/conpty"
@@ -44,11 +45,16 @@ func startProcessImpl(_ context.Context, spec CommandSpec) (*PseudoTerminalProce
 	if spec.Env != nil {
 		options = append(options, conpty.ConPtyEnv(spec.Env))
 	}
-	if spec.WorkingDirectory != "" {
-		options = append(options, conpty.ConPtyWorkDir(spec.WorkingDirectory))
+	if spec.Dir != "" {
+		options = append(options, conpty.ConPtyWorkDir(spec.Dir))
 	}
 
-	cp, err := conpty.Start(spec.CommandLine, options...)
+	commandLine, commandLineErr := commandLineFromCmd(spec.Cmd)
+	if commandLineErr != nil {
+		return nil, commandLineErr
+	}
+
+	cp, err := conpty.Start(commandLine, options...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start process under ConPTY: %w", err)
 	}
@@ -75,6 +81,19 @@ func startProcessImpl(_ context.Context, spec CommandSpec) (*PseudoTerminalProce
 			return int32(exitCode)
 		},
 	}, nil
+}
+
+func commandLineFromCmd(cmd exec.Cmd) (string, error) {
+	if cmd.Path == "" {
+		return "", fmt.Errorf("command path is empty")
+	}
+
+	args := cmd.Args
+	if len(args) == 0 {
+		args = []string{cmd.Path}
+	}
+
+	return BuildWindowsCommandLine(cmd.Path, args[1:]), nil
 }
 
 // BuildWindowsCommandLine constructs a single command-line string suitable

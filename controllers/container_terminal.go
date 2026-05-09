@@ -62,8 +62,6 @@ func startContainerTerminalSession(
 	// the application). HMP v1 viewers manage detach themselves.
 	cmd := runner.MakeCommand("attach", "--sig-proxy=false", "--detach-keys=", containerID)
 
-	commandLine := termpty.BuildWindowsCommandLine(cmd.Path, cmd.Args[1:])
-
 	startLog := log.WithValues(
 		"Cmd", cmd.Path,
 		"ContainerID", containerID,
@@ -73,9 +71,9 @@ func startContainerTerminalSession(
 	startLog.Info("Attaching container under PTY...")
 
 	tp, err := termpty.StartProcess(ctx, termpty.CommandSpec{
-		CommandLine: commandLine,
-		Cols:        int(spec.Cols),
-		Rows:        int(spec.Rows),
+		Cmd:  *cmd,
+		Cols: int(spec.Cols),
+		Rows: int(spec.Rows),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("starting container attach under PTY: %w", err)

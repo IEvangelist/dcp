@@ -1,9 +1,9 @@
+//go:build windows
+
 /*---------------------------------------------------------------------------------------------
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-
-//go:build windows
 
 package termpty
 
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,9 +54,12 @@ func TestTerminalSessionEndToEndWindows(t *testing.T) {
 	defer lis.Close()
 
 	tp, err := StartProcess(ctx, CommandSpec{
-		CommandLine: BuildWindowsCommandLine(`C:\Windows\System32\cmd.exe`, []string{"/c", "echo hello-world-from-conpty && exit 0"}),
-		Cols:        100,
-		Rows:        30,
+		Cmd: exec.Cmd{
+			Path: `C:\Windows\System32\cmd.exe`,
+			Args: []string{`C:\Windows\System32\cmd.exe`, "/c", "echo hello-world-from-conpty && exit 0"},
+		},
+		Cols: 100,
+		Rows: 30,
 	})
 	if err != nil {
 		t.Fatalf("StartProcess: %v", err)
